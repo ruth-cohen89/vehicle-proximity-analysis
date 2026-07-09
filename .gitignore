@@ -1,0 +1,45 @@
+# Generated pipeline output (regenerate via `python analyze.py`)
+output/
+
+# Pretrained model weights (auto-downloaded by ultralytics)
+yolov8n.pt
+*.pt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets / environment (defensive - none currently present)
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+credentials.json
+*service_account*.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Build
+dist/
+build/
+*.log
+
+# Internal AI-workflow / template docs (not part of the shipped project)
+docs/rules/
+docs/skills/
+docs/prompts/
+docs/review_prompts/
+docs/task.txt.txt
+.claude/
