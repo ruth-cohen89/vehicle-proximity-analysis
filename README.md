@@ -7,8 +7,35 @@ the frame where it is closest to the camera.
 
 ```
 pip install -r requirements.txt
+```
+
+**Full quality (recommended):**
+```
 python analyze.py
 ```
+Processes every frame. Use this whenever accuracy matters — it gives the
+best, most trustworthy results.
+
+**Fast mode (quick CPU testing):**
+```
+python analyze.py --fast
+```
+Only analyzes every 2nd frame, which is what makes it finish noticeably
+faster on a CPU. Trade-offs:
+- Small or distant vehicles — especially motorcycles — are more likely to be
+  missed or misjudged, since fewer frames are analyzed.
+- The reported "closest frame" for a vehicle can be slightly less precise:
+  since not every frame is analyzed, the true largest-bbox frame may be
+  skipped in favor of a neighboring frame with a slightly smaller box.
+  Frame numbers and timestamps still line up correctly with the original
+  video either way.
+
+Use the default (no-flag) mode for the highest-quality results; reach for
+`--fast` only when iterating quickly on a CPU.
+
+Both modes print progress to the terminal as they run (video/model load
+status, then a line every 50 frames), so you can tell the script is working
+during a long run instead of sitting silently.
 
 Outputs land in `output/`:
 - `proximity_summary.csv` / `proximity_summary.json` — one row per vehicle: id, type, closest frame, timestamp, bounding box, area, detection confidence.

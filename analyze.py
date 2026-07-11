@@ -13,6 +13,7 @@ Outputs (into output/):
   - annotated_video_h264.mp4 : same video re-encoded to H.264 for wide playback compatibility
 """
 
+import argparse
 import csv
 import json
 import subprocess
@@ -68,29 +69,74 @@ def touches_border(x1, y1, x2, y2, width, height, margin=BORDER_MARGIN):
     )
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Vehicle Proximity Analysis")
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="CPU-friendly quick-test mode: processes every 2nd frame. "
+             "Faster but less accurate, especially for small/distant "
+             "vehicles, and may select a neighboring frame instead of the "
+             "exact closest one. Use the default mode for the "
+             "highest-quality results.",
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
+    vid_stride = 2 if args.fast else 1
+
+    print("Vehicle Proximity Analysis starting...", flush=True)
+    if args.fast:
+        print("FAST MODE ENABLED: processing every 2nd frame. Lower "
+              "accuracy expected for small/distant vehicles, and the "
+              "reported closest frame may be a neighboring frame rather "
+              "than the exact closest one. Use default mode for "
+              "highest-quality results.",
+              flush=True)
+    print(f"  video: {VIDEO_PATH}", flush=True)
+    print(f"  model: {MODEL_NAME}", flush=True)
+
     if not Path(VIDEO_PATH).exists():
-        print(f"Input video not found: {VIDEO_PATH}")
+        print(f"ERROR: Input video not found: {VIDEO_PATH}")
         sys.exit(1)
 
     OUTPUT_DIR.mkdir(exist_ok=True)
     FRAMES_DIR.mkdir(exist_ok=True)
 
-    model = YOLO(MODEL_NAME)
-
     cap = cv2.VideoCapture(VIDEO_PATH)
+    if not cap.isOpened():
+        print(f"ERROR: Failed to open video: {VIDEO_PATH} "
+              "(file may be corrupt or use an unsupported codec)")
+        cap.release()
+        sys.exit(1)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     cap.release()
+    print(f"Video opened OK: {width}x{height} @ {fps:.2f} fps, "
+          f"~{total_frames} frames", flush=True)
+
+    print(f"Loading YOLO model: {MODEL_NAME}...", flush=True)
+    try:
+        model = YOLO(MODEL_NAME)
+    except Exception as e:
+        print(f"ERROR: Failed to load YOLO model '{MODEL_NAME}': {e}")
+        sys.exit(1)
+    print("Model loaded.", flush=True)
 
     # best[track_id] = dict with area, frame_idx, bbox, confidence, cls_name, frame_image
     best = {}
 
+    # When frames are skipped (vid_stride > 1), write the annotated video at a
+    # proportionally lower fps so its real-time duration still matches the
+    # source video instead of playing back faster.
     video_writer = cv2.VideoWriter(
         str(OUTPUT_DIR / "annotated_video.mp4"),
         cv2.VideoWriter_fourcc(*"mp4v"),
-        fps,
+        fps / vid_stride,
         (width, height),
     )
 
@@ -101,11 +147,20 @@ def main():
         stream=True,
         tracker="bytetrack.yaml",
         verbose=False,
+        vid_stride=vid_stride,
     )
 
-    frame_idx = -1
+    print("Processing frames...", flush=True)
+    processed_count = -1
     for result in results:
-        frame_idx += 1
+        processed_count += 1
+        # Real index into the original (unstrided) video, since vid_stride
+        # skips frames internally but frame numbers/timestamps must stay
+        # aligned to the source video.
+        frame_idx = processed_count * vid_stride
+        if processed_count % 50 == 0:
+            print(f"  frame {frame_idx}/{total_frames} "
+                  f"({len(best)} vehicle(s) tracked so far)...", flush=True)
         frame = result.orig_img
         annotated = frame.copy()
 
@@ -157,7 +212,9 @@ def main():
 
     if not best:
         print("No vehicles with a valid (non-border) closest frame were found.")
-        print(f"Video processed: {frame_idx + 1} frames, but no qualifying detections.")
+        print(f"Video processed: {processed_count + 1} frame(s) analyzed "
+              f"(video frames 0-{frame_idx} of {total_frames}), "
+              "but no qualifying detections.")
         # Still emit empty summary files so downstream consumers don't break.
         with open(OUTPUT_DIR / "proximity_summary.csv", "w", newline="") as f:
             csv.writer(f).writerow(
@@ -198,7 +255,8 @@ def main():
     with open(OUTPUT_DIR / "proximity_summary.json", "w") as f:
         json.dump(rows, f, indent=2)
 
-    print(f"Processed {frame_idx + 1} frames.")
+    print(f"Processed {processed_count + 1} frame(s) analyzed "
+          f"(video frames 0-{frame_idx} of {total_frames}).")
     print(f"Tracked {len(rows)} vehicle(s) with a valid closest frame.")
     print(f"Summary: {OUTPUT_DIR / 'proximity_summary.csv'}")
     print(f"Annotated stills: {FRAMES_DIR}/")
